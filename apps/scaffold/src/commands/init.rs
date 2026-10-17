@@ -5,7 +5,7 @@ use clap::Parser;
 use colored::*;
 
 use crate::cli::Language;
-use crate::shell::shell;
+use crate::shell::{shell, shell_with_args};
 use crate::theme::{self, Theme};
 
 #[derive(Parser, Debug)]
@@ -125,10 +125,12 @@ fn init_python_files(root: &Path, theme: &Theme) {
             format!("({})", pyproject_path.display()).dimmed()
         );
     } else {
-        run_uv_init(root, theme);
+        println!("{} {}", "Running uv init...".color(theme.cyan()), format!("in {}", root.display()).dimmed());
+        shell_with_args("uv", &["init"], root);
     }
 
-    run_uv_add_dev(root, theme);
+    println!("{} {}", "Running uv add --dev ruff ty...".color(theme.cyan()), format!("in {}", root.display()).dimmed());
+    shell_with_args("uv", &["add", "--dev", "ruff", "ty"], root);
 
     create_python_justfile(root, theme);
 
@@ -137,18 +139,6 @@ fn init_python_files(root: &Path, theme: &Theme) {
         "Python project initialized successfully!".color(theme.green()).bold(),
         format!("in {}", root.display()).dimmed()
     );
-}
-
-fn run_uv_init(root: &Path, theme: &Theme) {
-    println!("{} {}", "Running uv init...".color(theme.cyan()), format!("in {}", root.display()).dimmed());
-
-    shell("uv init", root);
-}
-
-fn run_uv_add_dev(root: &Path, theme: &Theme) {
-    println!("{} {}", "Running uv add --dev ruff ty...".color(theme.cyan()), format!("in {}", root.display()).dimmed());
-
-    shell("uv add --dev ruff ty", root);
 }
 
 fn create_python_justfile(root: &Path, theme: &Theme) {

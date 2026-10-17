@@ -13,8 +13,8 @@
 
 - 🐍 **Python**
   - 自动调用 `uv init` 初始化项目（如果 `pyproject.toml` 不存在）
-  - 自动安装开发依赖：`ruff` 和 `ty`
-  - 自动生成包含常用命令的 `justfile`
+  - 通过 `uv add --dev ruff ty` 将开发依赖写入 `pyproject.toml` 并提前安装
+  - 自动生成 `justfile`，通过 `uv run` 使用项目环境中的工具执行检查和格式化
 
 ## 依赖要求
 

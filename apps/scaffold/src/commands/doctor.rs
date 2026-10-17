@@ -123,21 +123,11 @@ pub fn execute(args: DoctorArgs) {
     for dep in &mut dependencies {
         let name_colored = dep.name.color(theme.magenta());
         let desc = format!("({})", dep.description).dimmed();
-        let required_tag = if dep.required {
-            "required".color(theme.yellow())
-        } else {
-            "optional".dimmed()
-        };
+        let required_tag = if dep.required { "required".color(theme.yellow()) } else { "optional".dimmed() };
 
         if let Some(version) = get_version(dep.command) {
             let version_colored = version.color(theme.green());
-            println!(
-                "  {} {} {} {}",
-                "✓".color(theme.green()),
-                name_colored,
-                version_colored,
-                desc
-            );
+            println!("  {} {} {} {}", "✓".color(theme.green()), name_colored, version_colored, desc);
         } else if fix && dep.install_cmd.is_some() {
             let installed = dep.install(&theme);
             if !installed {
@@ -159,7 +149,11 @@ pub fn execute(args: DoctorArgs) {
                 "  {} {} {} {} {}",
                 if dep.required { "✗" } else { "–" }.color(if dep.required { theme.red() } else { theme.yellow() }),
                 name_colored,
-                if dep.required { "not found" } else { "not installed" }.color(if dep.required { theme.red() } else { theme.yellow() }),
+                if dep.required { "not found" } else { "not installed" }.color(if dep.required {
+                    theme.red()
+                } else {
+                    theme.yellow()
+                }),
                 desc,
                 required_tag
             );
@@ -173,7 +167,9 @@ pub fn execute(args: DoctorArgs) {
     } else {
         println!(
             "{}",
-            "Some required dependencies are missing. Please install them to use all features.".color(theme.red()).bold()
+            "Some required dependencies are missing. Please install them to use all features."
+                .color(theme.red())
+                .bold()
         );
         std::process::exit(1);
     }

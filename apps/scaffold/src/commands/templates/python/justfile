@@ -1,6 +1,6 @@
 lint:
-    @uvx ruff check # lint check
-    @uvx ty check # type check
+    @uv run ruff check # lint check
+    @uv run ty check # type check
 
 fmt:
-    @uvx ruff format
+    @uv run ruff format

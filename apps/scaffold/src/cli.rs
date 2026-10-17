@@ -2,7 +2,8 @@ use std::fmt;
 
 use clap::{Parser, Subcommand};
 
-use crate::commands::{doctor::DoctorArgs, init::InitArgs};
+use crate::commands::doctor::DoctorArgs;
+use crate::commands::init::InitArgs;
 
 #[derive(Parser, Debug)]
 #[command(name = "scaffold")]

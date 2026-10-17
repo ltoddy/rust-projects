@@ -12,11 +12,7 @@ fn main() {
     let cli = Cli::parse();
 
     match cli.command {
-        cli::Commands::Init(args) => {
-            init::execute(args);
-        },
-        cli::Commands::Doctor(args) => {
-            doctor::execute(args);
-        },
+        cli::Commands::Init(args) => init::execute(args),
+        cli::Commands::Doctor(args) => doctor::execute(args),
     }
 }
