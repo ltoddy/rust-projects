@@ -7,11 +7,9 @@
 
 //! JSON Lines ([jsonl](https://jsonlines.org/)) for the tokio ecosystem.
 //!
-//! The crate is built around [`tokio_util::codec`], so everything is a thin
-//! layer over `FramedRead` / `FramedWrite` and composes with the rest of the
-//! ecosystem. On top of that it adds what appending to a `.jsonl` file actually
-//! needs: buffered writes, append-mode files, interval flushing, and decode
-//! errors that point at a line number.
+//! Built on [`tokio_util::codec`], the crate provides position-aware reading
+//! and buffered append-mode writing. Background appenders add bounded
+//! queues, observable shutdown, durability policies and size-based rotation.
 //!
 //! # Appending records
 //!
@@ -57,20 +55,52 @@
 //! # {
 //! let handle = tokio_jsonl::spawn_writer::<Metric>("metrics.jsonl").await?;
 //! let worker = handle.clone();
-//! tokio::spawn(async move {
+//! let producer = tokio::spawn(async move {
 //!     worker
 //!         .write(Metric { name: "cpu".into(), value: 0.5 })
 //!         .await
 //!         .unwrap();
 //! });
-//! handle.flush().await?;
+//! producer.await?;
+//! handle.close().await?;
 //! # }
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! The background task owns the file, flushes every second regardless of
-//! traffic, and applies backpressure through a bounded queue.
+//! The background task owns the file and applies backpressure through a bounded
+//! queue. Serialization failures belong to the calling record; terminal I/O
+//! failures are retained by [`JsonlHandle::last_error`] and returned by `close`.
+//! `write` confirms admission to the buffer, `write_confirmed` confirms flushing,
+//! and `write_synced` confirms file sync. `flush` does not guarantee durability.
+//! The default one-second flush timer is not a strict data-loss bound.
+//!
+//! [`SyncPolicy::OnFlush`] syncs on each flush, while `EveryRecord` syncs before
+//! acknowledging each record. [`RotationConfig`] bounds active-file size and
+//! archive retention. Rotation requires exclusive path ownership; renames are
+//! not transactional and directory metadata is not synced. Keep the creating
+//! runtime alive until `close` finishes; runtime cancellation is reported as an
+//! error, not as successful draining.
+//!
+//! # Durability with rotation
+//!
+//! ```no_run
+//! # #[tokio::main]
+//! # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # #[cfg(feature = "background")]
+//! # {
+//! use tokio_jsonl::{RotationConfig, SyncPolicy, WriterConfig};
+//!
+//! let config = WriterConfig::new()
+//!     .sync_policy(SyncPolicy::OnFlush)
+//!     .rotation(RotationConfig { max_bytes: 16 * 1024 * 1024, max_files: 3 });
+//! let handle = tokio_jsonl::spawn_writer_with::<u64>("events.jsonl", config).await?;
+//! handle.write_confirmed(42).await?; // OnFlush also syncs this flush
+//! handle.close().await?; // drain, flush + sync, and wait for task exit
+//! # }
+//! # Ok(())
+//! # }
+//! ```
 //!
 //! # One-shot helpers
 //!
@@ -99,8 +129,8 @@
 //! # }
 //! ```
 //!
-//! They read and write everything at once and are all-or-nothing: a single
-//! malformed line fails [`read_all`].
+//! [`read_all`] fails on the first malformed line. Write helpers are
+//! not transactional: an error can leave preceding records or a partial tail.
 //!
 //! # Reading
 //!
@@ -126,14 +156,37 @@
 //! # }
 //! ```
 //!
+//! # Recovering with positions
+//!
+//! ```no_run
+//! use tokio_jsonl::{Error, JsonlReader, LocatedRecord, MalformedLinePolicy, ReaderConfig};
+//!
+//! # #[tokio::main]
+//! # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let config = ReaderConfig::new().malformed_lines(MalformedLinePolicy::Report);
+//! let mut reader = JsonlReader::<_, u64>::with_config(&b"\nbad\n42\n"[..], config);
+//! assert!(matches!(reader.next_with_position().await,
+//!     Some(Err(Error::Json { line: 2, byte_offset: 1, .. }))));
+//! let located = reader.next_with_position().await.expect("recovered record")?;
+//! assert_eq!(located, LocatedRecord { record: 42, line: 3, byte_offset: 5 });
+//! assert!(reader.next().await.is_none());
+//! # Ok(())
+//! # }
+//! ```
+//!
 //! # Format notes
 //!
-//! When decoding, blank lines are skipped, `\r\n` is accepted, and a final line
-//! without a trailing `\n` is still returned. There is no line length limit: a
-//! record is buffered until its terminator arrives, so a truncated file without
-//! any newline is held in memory as one long line. A bad line surfaces once as
-//! [`Error::Json`] carrying its line number, and the reader ends after that
-//! error, exactly like any other `FramedRead`.
+//! Blank lines are skipped, `\r\n` is accepted, and unterminated final lines are
+//! returned. Lines have no length limit; newline scanning is linear even for
+//! small input fragments, but an unterminated line stays buffered until its
+//! terminator or EOF, so bound the source when reading untrusted input.
+//!
+//! [`ReaderConfig`] selects [`MalformedLinePolicy::Stop`] (default), `Report`
+//! (return each bad line as an error and continue) or `Skip` (count and skip bad
+//! lines). JSON errors carry physical line numbers and zero-based byte offsets.
+//! [`JsonlReader::next_with_position`] returns positions for successful records,
+//! and [`JsonlReader::into_inner`] returns a safe [`ReaderStream`] rather than a
+//! bare `FramedRead`. Strict failure and EOF permanently end that stream.
 //!
 //! # Cargo features
 //!
@@ -152,15 +205,21 @@
 #[cfg(feature = "background")]
 mod background;
 mod codec;
+mod error;
 #[cfg(feature = "fs")]
 mod fs;
 mod reader;
 mod writer;
 
 #[cfg(feature = "background")]
-pub use background::{JsonlHandle, WriterConfig, spawn_writer, spawn_writer_with};
-pub use codec::{Error, JsonlCodec};
+pub use background::{
+    JsonlHandle, RotationConfig, SyncPolicy, WriterConfig, spawn_writer, spawn_writer_with,
+};
+pub use codec::{JsonlCodec, LocatedRecord};
+pub use error::Error;
 #[cfg(feature = "fs")]
 pub use fs::{append_all, read_all, write_all};
-pub use reader::{DEFAULT_READ_CAPACITY, JsonlReader};
+pub use reader::{
+    DEFAULT_READ_CAPACITY, JsonlReader, MalformedLinePolicy, ReaderConfig, ReaderStream,
+};
 pub use writer::{DEFAULT_FLUSH_THRESHOLD, JsonlWriter};

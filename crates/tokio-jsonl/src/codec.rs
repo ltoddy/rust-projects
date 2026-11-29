@@ -7,25 +7,17 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio_util::codec::{Decoder, Encoder};
 
-/// Errors produced while framing (and serializing) JSON Lines.
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    /// An I/O failure of the underlying reader or writer.
-    #[error("i/o error: {0}")]
-    Io(#[from] std::io::Error),
+use crate::error::Error;
 
-    /// A line that does not parse into the expected type.
-    #[error("line {line} is not valid JSON: {source}")]
-    Json {
-        /// 1-based number of the failing line.
-        line: u64,
-        /// The underlying `serde_json` error.
-        source: serde_json::Error,
-    },
-
-    /// A value that could not be serialized.
-    #[error("failed to serialize record: {0}")]
-    Serialize(serde_json::Error),
+/// A decoded record and the position of its physical line in the input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocatedRecord<T> {
+    /// The deserialized JSON value.
+    pub record: T,
+    /// 1-based physical line number, including blank and malformed lines.
+    pub line: u64,
+    /// Zero-based byte offset of the line's start, including preceding CR/LF bytes.
+    pub byte_offset: u64,
 }
 
 /// Encodes `T` as one JSON value per line and decodes lines back into `T`.
@@ -34,10 +26,19 @@ pub enum Error {
 /// terminators) is stripped, so files produced on Windows parse the same way as
 /// files produced on unix. A final line without a terminator is still emitted.
 ///
-/// The decoder keeps a line counter, which is reported in [`Error::Json`] so a
-/// broken record can be located in a large file.
+/// Physical lines have no length limit. An incremental scan cursor keeps
+/// newline detection linear in the input size, but an unterminated line stays
+/// buffered until its terminator or EOF arrives. Bound the source yourself when
+/// reading untrusted input.
+///
+/// JSON errors carry physical line positions. The direct [`Decoder`] interface
+/// remains `Item = T`, with malformed lines returned as decoder errors. The
+/// reader uses a separate adapter for recovery.
 pub struct JsonlCodec<T> {
     line: u64,
+    bytes: u64,
+    scanned: usize,
+    finished: bool,
     _item: PhantomData<fn() -> T>,
 }
 
@@ -49,38 +50,85 @@ impl<T> Default for JsonlCodec<T> {
 
 impl<T> std::fmt::Debug for JsonlCodec<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("JsonlCodec").field("line", &self.line).finish_non_exhaustive()
+        f.debug_struct("JsonlCodec")
+            .field("line", &self.line)
+            .field("bytes", &self.bytes)
+            .field("scanned", &self.scanned)
+            .field("finished", &self.finished)
+            .finish_non_exhaustive()
     }
 }
 
 impl<T> JsonlCodec<T> {
     /// Creates a codec positioned at the first line.
     pub fn new() -> Self {
-        Self { line: 0, _item: PhantomData }
+        Self { line: 0, bytes: 0, scanned: 0, finished: false, _item: PhantomData }
     }
 
-    /// Number of lines consumed so far (1-based, after the first record).
+    /// Number of physical lines consumed, including blank lines.
     pub fn lines_read(&self) -> u64 {
         self.line
     }
 
-    /// Splits the next `\n`-terminated line off `src`, stripping the terminator.
-    fn take_line(&mut self, src: &mut BytesMut) -> Option<BytesMut> {
-        let pos = src.iter().position(|b| *b == b'\n')?;
-        let mut line = src.split_to(pos + 1);
-        line.truncate(pos);
-        if line.last() == Some(&b'\r') {
-            line.truncate(line.len() - 1);
-        }
-        self.line += 1;
-        Some(line)
+    /// Number of logically consumed bytes, including blanks and CR/LF.
+    ///
+    /// Buffered bytes of an unfinished line are not counted yet.
+    pub fn bytes_read(&self) -> u64 {
+        self.bytes
     }
 
-    fn parse(&self, line: &[u8]) -> Result<T, Error>
+    /// Searches only the bytes after the previous scan, so each byte is visited
+    /// at most once while a line is incomplete.
+    fn newline(src: &[u8], start: usize) -> Option<usize> {
+        src[start..].iter().position(|byte| *byte == b'\n').map(|pos| start + pos)
+    }
+
+    /// Frames errors as records so recovery does not trip FramedRead's error state.
+    pub(crate) fn decode_record(
+        &mut self,
+        src: &mut BytesMut,
+        eof: bool,
+    ) -> Option<Result<LocatedRecord<T>, Error>>
     where
         T: DeserializeOwned,
     {
-        serde_json::from_slice(line).map_err(|source| Error::Json { line: self.line, source })
+        if self.finished {
+            return None;
+        }
+        loop {
+            let start = self.scanned.min(src.len());
+            let newline = Self::newline(src, start);
+            self.scanned = src.len();
+            let length = if let Some(pos) = newline {
+                pos
+            } else if eof && !src.is_empty() {
+                src.len()
+            } else {
+                if eof {
+                    self.finished = true;
+                }
+                return None;
+            };
+
+            let byte_offset = self.bytes;
+            let consumed = length + usize::from(newline.is_some());
+            let mut line = src.split_to(consumed);
+            self.bytes += consumed as u64;
+            self.line += 1;
+            self.scanned = 0;
+            line.truncate(length);
+            if line.last() == Some(&b'\r') {
+                line.truncate(line.len() - 1);
+            }
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            return Some(
+                serde_json::from_slice(&line)
+                    .map(|record| LocatedRecord { record, line: self.line, byte_offset })
+                    .map_err(|source| Error::Json { line: self.line, byte_offset, source }),
+            );
+        }
     }
 }
 
@@ -89,36 +137,11 @@ impl<T: DeserializeOwned> Decoder for JsonlCodec<T> {
     type Error = Error;
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        loop {
-            let Some(line) = self.take_line(src) else {
-                return Ok(None);
-            };
-
-            if line.iter().all(u8::is_ascii_whitespace) {
-                continue;
-            }
-            return self.parse(&line).map(Some);
-        }
+        self.decode_record(src, false).transpose().map(|item| item.map(|located| located.record))
     }
 
     fn decode_eof(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        if let Some(item) = self.decode(src)? {
-            return Ok(Some(item));
-        }
-        if src.is_empty() {
-            return Ok(None);
-        }
-
-        // Unterminated last line: jsonl in the wild often lacks the final `\n`.
-        let mut line = src.split_to(src.len());
-        self.line += 1;
-        if line.last() == Some(&b'\r') {
-            line.truncate(line.len() - 1);
-        }
-        if line.iter().all(u8::is_ascii_whitespace) {
-            return Ok(None);
-        }
-        self.parse(&line).map(Some)
+        self.decode_record(src, true).transpose().map(|item| item.map(|located| located.record))
     }
 }
 
@@ -139,7 +162,10 @@ impl<T: Serialize> Encoder<&T> for JsonlCodec<T> {
 }
 
 /// Serializes `item` and appends it plus a `\n` to `dst`.
-fn encode_record<T: Serialize + ?Sized>(item: &T, dst: &mut BytesMut) -> Result<(), Error> {
+pub(crate) fn encode_record<T: Serialize + ?Sized>(
+    item: &T,
+    dst: &mut BytesMut,
+) -> Result<(), Error> {
     let start = dst.len();
     let result = {
         let mut writer = (&mut *dst).writer();
