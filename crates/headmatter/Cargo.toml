@@ -1,0 +1,21 @@
+[package]
+name = "headmatter"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Zero-copy frontmatter splitting: separate a document's metadata block from its body without copying either, made by Aries"
+readme = "README.md"
+homepage = "https://github.com/ltoddy/rust-projects/tree/main/crates/headmatter"
+repository = "https://github.com/ltoddy/rust-projects"
+license = "MIT"
+authors = ["liutao.rs <taoliu0509@gmail.com>"]
+keywords = ["front-matter", "yaml", "toml", "markdown", "metadata"]
+categories = ["parser-implementations", "text-processing"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+missing_debug_implementations = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"

@@ -1,0 +1,45 @@
+name: headmatter
+
+on:
+  push:
+    paths:
+      - 'crates/headmatter/**'
+      - 'Cargo.toml'
+      - '.github/workflows/headmatter.yml'
+  pull_request:
+    paths:
+      - 'crates/headmatter/**'
+      - 'Cargo.toml'
+      - '.github/workflows/headmatter.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTDOCFLAGS: '-D warnings'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo +stable generate-lockfile
+      - run: cargo +stable fmt -p headmatter -- --check
+      - run: cargo +stable test -p headmatter --locked
+      - run: cargo +stable clippy -p headmatter --all-targets --locked -- -D warnings
+      - run: cargo +stable doc -p headmatter --no-deps --locked
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - run: cargo +1.85.0 generate-lockfile
+      - run: cargo +1.85.0 check -p headmatter --all-targets --locked
