@@ -92,7 +92,7 @@ fn unterminated_fence_is_an_error_by_default() {
     let doc = "---\n\n# Title\n";
     let err = split(doc).expect_err("no closing fence");
 
-    assert_eq!(err, Error::Unclosed { offset: 0 });
+    assert!(matches!(err, Error::Unclosed { offset: 0 }));
     assert!(err.to_string().contains("never closed"));
 }
 
@@ -109,8 +109,8 @@ fn unterminated_fence_can_be_treated_as_body() {
 
 #[test]
 fn a_fence_alone_is_unterminated() {
-    assert_eq!(split("---"), Err(Error::Unclosed { offset: 0 }));
-    assert_eq!(split("---\n"), Err(Error::Unclosed { offset: 0 }));
+    assert!(matches!(split("---"), Err(Error::Unclosed { offset: 0 })));
+    assert!(matches!(split("---\n"), Err(Error::Unclosed { offset: 0 })));
 }
 
 #[test]
@@ -132,10 +132,10 @@ fn fence_with_trailing_space_is_not_a_fence() {
 #[test]
 fn fences_must_match_their_format() {
     let toml_opened = "+++\na = 1\n---\nbody";
-    assert_eq!(split(toml_opened), Err(Error::Unclosed { offset: 0 }));
+    assert!(matches!(split(toml_opened), Err(Error::Unclosed { offset: 0 })));
 
     let yaml_opened = "---\na: 1\n+++\nbody";
-    assert_eq!(split(yaml_opened), Err(Error::Unclosed { offset: 0 }));
+    assert!(matches!(split(yaml_opened), Err(Error::Unclosed { offset: 0 })));
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn unclosed_error_points_at_the_fence_not_the_blank_lines() {
     let doc = "\n\n---\na: 1\n";
     let options = Options { allow_leading_blank_lines: true, ..Options::default() };
 
-    assert_eq!(split_with(doc, options), Err(Error::Unclosed { offset: 2 }));
+    assert!(matches!(split_with(doc, options), Err(Error::Unclosed { offset: 2 })));
 }
 
 #[test]

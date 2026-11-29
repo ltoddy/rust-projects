@@ -5,14 +5,14 @@ assuming a metadata format.
 
 The crate does one thing. It finds the fenced block at the top of a document and returns the two halves as slices of the
 input, each with the byte offset where it starts in the original buffer. `meta()` is the raw text between the fences;
-turning it into a struct is the caller's job, with whatever YAML or TOML library is already on hand.
+turning it into a struct is one call, `Matter::yaml()`, or your own parser if you prefer.
 
 ```toml
 [dependencies]
 headmatter = "0.1"
 ```
 
-Requires Rust 1.85+ (edition 2024). No dependencies, and no features to configure.
+Requires Rust 1.85+ (edition 2024). Dependencies: `yaml_serde` and `serde`.
 
 ## Splitting
 
@@ -33,6 +33,51 @@ their offset, so a position inside `meta()` can be reported as a position inside
 ```rust
 let line = doc[..matter.meta_offset() + error_offset].matches('\n').count() + 1;
 ```
+
+## Parsing YAML
+
+YAML is what frontmatter usually is, so `parse` splits the document and deserializes the block in one call:
+
+```rust
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Skill {
+    name: String,
+    description: String,
+    #[serde(default, rename = "allowed-tools")]
+    allowed_tools: Vec<String>,
+}
+
+let doc = std::fs::read_to_string("SKILL.md")?;
+let (skill, body) = headmatter::parse::<Skill>(&doc)?;
+```
+
+When the offsets or the untouched block are needed as well, do the two steps yourself:
+
+```rust
+let matter = headmatter::split(&doc)?;
+let skill: Skill = matter.yaml()?;   // the fenced block, as YAML
+let body = matter.body();            // the Markdown that follows
+```
+
+The block is handed to `yaml_serde::from_str` untouched, so block scalars, anchors, comments and quoting behave
+exactly as they do in any other YAML document. `Matter::yaml()` reports `yaml_serde::Error` directly, while `parse`
+wraps it in this crate's `Error::Yaml` next to `Error::Unclosed`, so both failure modes share one type.
+
+A document with no frontmatter has an empty block, which YAML reads as `null`, so deserializing one straight into a
+struct fails. Check `kind()` first when a missing block is a normal case:
+
+```rust
+let matter = headmatter::split(&doc)?;
+let skill: Option<Skill> = match matter.kind() {
+    Some(headmatter::Kind::Yaml) => Some(matter.yaml()?),
+    _ => None,
+};
+```
+
+TOML frontmatter (`+++`) stays with the caller: the `toml` crate already reads a `&str`, and there is no reason for
+this crate to pick a TOML library on your behalf.
 
 ## What counts as frontmatter
 
@@ -57,7 +102,7 @@ use headmatter::{Options, Unclosed, split_with};
 assert!(headmatter::split("---\n\n# Title\n").is_err());
 
 // For arbitrary Markdown: treat the whole document as body.
-let options = Options { unclosed: Unclosed::AsBody,..Options::default () };
+let options = Options { unclosed: Unclosed::AsBody, ..Options::default() };
 let matter = split_with("---\n\n# Title\n", options).expect("lenient mode never fails");
 assert_eq!(matter.kind(), None);
 ```
@@ -70,8 +115,8 @@ strict, like Jekyll and Hugo; otherwise every `---` further down could be mistak
 
 ## What this crate does not do
 
-- **No deserialization.** There is no YAML, TOML or JSON dependency. `meta()` is raw text, and its format is the
-  caller's problem — which keeps the crate out of the `serde_yaml` succession question entirely.
+- **No TOML or JSON deserialization.** YAML is the only format with a parser built in; for `+++` blocks `meta()` stays
+  raw text, and the `toml` crate is a `&str` away.
 - **No JSON frontmatter.** It has no line delimiter, so finding its end needs a real brace scanner, and `{`-prefixed
   documents are vanishingly rare next to the line-fenced formats.
 - **No writing.** `Matter` borrows from the input, so a round-trip is string formatting at the call site. This crate
@@ -81,7 +126,6 @@ strict, like Jekyll and Hugo; otherwise every `---` further down could be mistak
 
 ## Alternatives
 
-[`gray_matter`](https://crates.io/crates/gray_matter) is the mature, batteries-included option: it deserializes YAML,
-TOML and JSON into generic `Pod` values and supports custom engines, at the cost of pulling in a parser per format.
-`headmatter` is for the case where the offsets, the untouched raw text and the empty dependency list matter more than
-having the parse handed to you.
+[`gray_matter`](https://crates.io/crates/gray_matter) is the mature, batteries-included option: one `Pod` type covers
+YAML, TOML and JSON, with custom engines on top. `headmatter` stays narrower — line-fenced blocks only, raw text and
+byte offsets always, YAML through `yaml_serde`, and nothing else.

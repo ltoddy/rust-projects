@@ -16,9 +16,10 @@
 //! # Ok::<(), headmatter::Error>(())
 //! ```
 //!
-//! Nothing is deserialized and no metadata format is assumed: [`Matter::meta`]
-//! is the raw text between the fences, and turning it into a struct is the
-//! caller's job, with whatever YAML or TOML library it already depends on.
+//! [`Matter::meta`] is the raw text between the fences and [`Matter::yaml`]
+//! deserializes it through `yaml_serde`; [`parse`] does both in one call when
+//! the body is wanted too. TOML frontmatter stays with the caller, since no
+//! TOML parser is pulled in.
 //!
 //! # What counts as frontmatter
 //!
@@ -106,6 +107,49 @@ impl<'a> Matter<'a> {
     }
 }
 
+/// YAML deserialization.
+impl<'a> Matter<'a> {
+    /// Deserialize the metadata block as YAML into `T`.
+    ///
+    /// The block is handed to [`yaml_serde::from_str`] exactly as it appears
+    /// in the document, so block scalars, anchors, comments and quoting behave
+    /// the way they do in any other YAML file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`yaml_serde::Error`] when the block is not valid YAML, or is
+    /// valid YAML that does not fit `T`. A document without frontmatter has an
+    /// empty block, which YAML reads as `null` rather than as a mapping, so
+    /// deserializing one straight into a struct fails: check [`Matter::kind`]
+    /// first when a missing block is a normal case.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use serde::Deserialize;
+    ///
+    /// #[derive(Deserialize)]
+    /// struct Skill {
+    ///     name: String,
+    ///     description: String,
+    /// }
+    ///
+    /// let doc = "---\nname: demo\ndescription: |\n  Says hi.\n---\n# Title\n";
+    /// let matter = headmatter::split(doc)?;
+    /// let skill: Skill = matter.yaml()?;
+    ///
+    /// assert_eq!(skill.name, "demo");
+    /// assert_eq!(skill.description, "Says hi.\n");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn yaml<T>(&self) -> Result<T, yaml_serde::Error>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        yaml_serde::from_str(self.meta)
+    }
+}
+
 /// How to treat an opening fence that is never closed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Unclosed {
@@ -144,8 +188,8 @@ pub struct Options {
     pub allow_leading_blank_lines: bool,
 }
 
-/// The only way splitting can fail.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Everything that can go wrong while reading frontmatter.
+#[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
     /// The opening fence was never closed.
@@ -154,6 +198,9 @@ pub enum Error {
         /// `src[..offset].matches('\n').count() + 1`.
         offset: usize,
     },
+    /// The metadata block is not valid YAML, or does not match the target
+    /// type.
+    Yaml(yaml_serde::Error),
 }
 
 impl fmt::Display for Error {
@@ -162,11 +209,25 @@ impl fmt::Display for Error {
             Self::Unclosed { offset } => {
                 write!(f, "frontmatter fence is never closed (byte offset {offset})")
             },
+            Self::Yaml(err) => write!(f, "invalid YAML frontmatter: {err}"),
         }
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Unclosed { .. } => None,
+            Self::Yaml(err) => Some(err),
+        }
+    }
+}
+
+impl From<yaml_serde::Error> for Error {
+    fn from(err: yaml_serde::Error) -> Self {
+        Self::Yaml(err)
+    }
+}
 
 /// Split a document using [`Options::default`].
 pub fn split(src: &str) -> Result<Matter<'_>, Error> {
@@ -225,6 +286,42 @@ pub fn split_with(src: &str, options: Options) -> Result<Matter<'_>, Error> {
             None => return unterminated(src, options, pos),
         }
     }
+}
+
+/// Split a document and deserialize its frontmatter as YAML in one step.
+///
+/// The body is returned alongside the value, so a caller that only wants the
+/// metadata can drop it.
+///
+/// # Errors
+///
+/// [`Error::Unclosed`] when the opening fence has no closing line, and
+/// [`Error::Yaml`] when the block is not valid YAML or does not fit `T`.
+///
+/// # Examples
+///
+/// ```
+/// use serde::Deserialize;
+///
+/// #[derive(Deserialize)]
+/// struct Skill {
+///     name: String,
+/// }
+///
+/// let doc = "---\nname: demo\n---\n# Title\n";
+/// let (skill, body) = headmatter::parse::<Skill>(doc)?;
+///
+/// assert_eq!(skill.name, "demo");
+/// assert_eq!(body, "# Title\n");
+/// # Ok::<(), headmatter::Error>(())
+/// ```
+pub fn parse<T>(src: &str) -> Result<(T, &str), Error>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let matter = split(src)?;
+
+    Ok((matter.yaml()?, matter.body()))
 }
 
 fn unterminated(src: &str, options: Options, offset: usize) -> Result<Matter<'_>, Error> {

@@ -8,4 +8,5 @@
 
 ## 库
 
+- [headmatter](crates/headmatter) — 切分文档头部的 frontmatter 与正文，零拷贝切片并可直接反序列化为结构体
 - [tokio-jsonl](crates/tokio-jsonl) — 面向 tokio 的带缓冲、追加友好的 JSON Lines 读写

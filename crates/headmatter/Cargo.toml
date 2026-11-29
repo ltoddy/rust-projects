@@ -12,6 +12,13 @@ authors = ["liutao.rs <taoliu0509@gmail.com>"]
 keywords = ["front-matter", "yaml", "toml", "markdown", "metadata"]
 categories = ["parser-implementations", "text-processing"]
 
+[dependencies]
+serde = "1"
+yaml_serde = "0.10"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"
