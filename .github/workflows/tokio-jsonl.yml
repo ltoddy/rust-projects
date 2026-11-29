@@ -21,8 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        features: ['', '--no-default-features', '--no-default-features --features fs']
+        os: [ ubuntu-latest, macos-latest ]
+        features: [ '', '--no-default-features', '--no-default-features --features fs' ]
     runs-on: ${{ matrix.os }}
     env:
       RUSTDOCFLAGS: '-D warnings'
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        features: ['', '--no-default-features', '--no-default-features --features fs']
+        features: [ '', '--no-default-features', '--no-default-features --features fs' ]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.85.0

@@ -4,5 +4,6 @@ members = [
     "apps/cargo-cruft",
     "apps/cloc",
     "apps/tokstat",
+    "crates/headmatter",
     "crates/tokio-jsonl",
 ]

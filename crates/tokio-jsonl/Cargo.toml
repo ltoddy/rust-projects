@@ -2,6 +2,7 @@
 name = "tokio-jsonl"
 version = "0.2.0"
 edition = "2024"
+rust-version = "1.85"
 description = "Buffered, append-oriented JSON Lines (jsonl) reading and writing for tokio, made by Aries"
 readme = "README.md"
 homepage = "https://github.com/ltoddy/rust-projects/tree/main/crates/tokio-jsonl"
