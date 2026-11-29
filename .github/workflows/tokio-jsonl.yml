@@ -1,0 +1,49 @@
+name: tokio-jsonl
+
+on:
+  push:
+    paths:
+      - 'crates/tokio-jsonl/**'
+      - 'Cargo.toml'
+      - '.github/workflows/tokio-jsonl.yml'
+  pull_request:
+    paths:
+      - 'crates/tokio-jsonl/**'
+      - 'Cargo.toml'
+      - '.github/workflows/tokio-jsonl.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        features: ['', '--no-default-features', '--no-default-features --features fs']
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTDOCFLAGS: '-D warnings'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo +stable generate-lockfile
+      - run: cargo +stable fmt -p tokio-jsonl -- --check
+      - run: cargo +stable test -p tokio-jsonl --locked ${{ matrix.features }}
+      - run: cargo +stable clippy -p tokio-jsonl --all-targets --locked ${{ matrix.features }} -- -D warnings
+      - run: cargo +stable doc -p tokio-jsonl --no-deps --locked ${{ matrix.features }}
+
+  msrv:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        features: ['', '--no-default-features', '--no-default-features --features fs']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - run: cargo +1.85.0 generate-lockfile
+      - run: cargo +1.85.0 check -p tokio-jsonl --lib --locked ${{ matrix.features }}

@@ -2,10 +2,13 @@
 
 #![allow(clippy::unwrap_used)]
 
+#[cfg(feature = "background")]
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tokio_jsonl::{Error, JsonlReader, JsonlWriter, WriterConfig};
+#[cfg(feature = "background")]
+use tokio_jsonl::WriterConfig;
+use tokio_jsonl::{Error, JsonlReader, JsonlWriter};
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 struct Rec {
@@ -62,7 +65,7 @@ async fn a_malformed_line_ends_the_stream_with_its_line_number() {
 }
 
 #[tokio::test]
-async fn decodes_lines_of_any_length() {
+async fn decodes_large_lines_within_the_default_limit() {
     let long = "a".repeat(4 * 1024 * 1024);
     let input = format!("{}\n", serde_json::json!({ "id": 1, "name": long }));
     let mut reader = JsonlReader::<_, Rec>::new(input.as_bytes());
@@ -166,6 +169,7 @@ async fn records_stay_in_memory_until_the_threshold_is_reached() {
     writer.close().await.unwrap();
 }
 
+#[cfg(feature = "background")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn background_writer_handles_concurrent_producers() {
     let dir = tempfile::tempdir().unwrap();
@@ -189,8 +193,7 @@ async fn background_writer_handles_concurrent_producers() {
     for worker in workers {
         worker.await.unwrap();
     }
-    handle.flush().await.unwrap();
-    drop(handle);
+    handle.close().await.unwrap();
 
     let mut reader = JsonlReader::<_, Rec>::open(&path).await.unwrap();
     let mut ids = Vec::new();

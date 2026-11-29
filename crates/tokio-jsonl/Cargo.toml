@@ -1,6 +1,6 @@
 [package]
 name = "tokio-jsonl"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 description = "Buffered, append-oriented JSON Lines (jsonl) reading and writing for tokio, made by Aries"
 readme = "README.md"
@@ -38,11 +38,11 @@ required-features = ["fs", "background"]
 
 [[test]]
 name = "jsonl"
-required-features = ["fs", "background"]
+required-features = ["fs"]
 
 [lints.rust]
 unsafe_code = "forbid"
-missing_docs = "warn"
+missing_docs = "deny"
 missing_debug_implementations = "deny"
 
 [lints.clippy]

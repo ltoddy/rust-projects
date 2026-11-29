@@ -151,11 +151,11 @@ fn handle() -> &'static JsonlHandle<Record> {
     })
 }
 
-/// What the cloneable handle costs: a channel hop per record.
+/// Background admission cost: caller serialization, a channel hop and an ack.
 ///
-/// The API takes records by value, so each iteration also builds its records;
-/// [`append_buffered`] does the same, which makes the delta between the two
-/// rows the channel itself.
+/// The API takes records by value, so each iteration also builds its records.
+/// Unlike the bare writer, the handle bounds encoding and waits for admission;
+/// the difference is not just channel overhead.
 #[divan::bench(items_count = RECORDS)]
 fn append_via_handle(bencher: Bencher) {
     let ids = ids();
