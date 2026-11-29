@@ -1,6 +1,6 @@
 [package]
 name = "headmatter"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Zero-copy frontmatter splitting: separate a document's metadata block from its body without copying either, made by Aries"
@@ -13,11 +13,27 @@ keywords = ["front-matter", "yaml", "toml", "markdown", "metadata"]
 categories = ["parser-implementations", "text-processing"]
 
 [dependencies]
-serde = "1"
-yaml_serde = "0.10"
+serde = { version = "1", optional = true }
+tokio = { version = "1", default-features = false, features = ["fs"], optional = true }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"], optional = true }
+yaml_serde = { version = "0.10", optional = true }
+
+[features]
+default = ["yaml"]
+# `---` blocks: `Matter::yaml()` and the YAML branch of `parse()`.
+yaml = ["dep:serde", "dep:yaml_serde"]
+# `+++` blocks: `Matter::toml()` and the TOML branch of `parse()`.
+toml = ["dep:serde", "dep:toml"]
+# `read()` and `write()`: async file I/O. `write()` also needs a serializer,
+# so TOML pulls in `toml`'s `display` feature only when it is already enabled.
+tokio = ["dep:serde", "dep:tokio", "toml?/display"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["fs", "macros", "rt"] }
 
 [lints.rust]
 unsafe_code = "forbid"

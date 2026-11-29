@@ -5,14 +5,28 @@ assuming a metadata format.
 
 The crate does one thing. It finds the fenced block at the top of a document and returns the two halves as slices of the
 input, each with the byte offset where it starts in the original buffer. `meta()` is the raw text between the fences;
-turning it into a struct is one call, `Matter::yaml()`, or your own parser if you prefer.
+turning it into a struct is one call, `Matter::yaml()` or `Matter::toml()`, or your own parser if you prefer.
 
 ```toml
 [dependencies]
-headmatter = "0.1"
+headmatter = "0.2"                                        # `yaml`
+headmatter = { version = "0.2", features = ["toml"] }                    # `yaml` + `toml`
+headmatter = { version = "0.2", features = ["tokio"] }                   # `yaml` + file I/O
+headmatter = { version = "0.2", features = ["toml", "tokio"] }          # everything
+headmatter = { version = "0.2", default-features = false }              # splitting only
 ```
 
-Requires Rust 1.85+ (edition 2024). Dependencies: `yaml_serde` and `serde`.
+Requires Rust 1.85+ (edition 2024). Splitting pulls in nothing at all; everything else is opt-in:
+
+| Feature | Adds                                         | Pulls in     |
+|---------|----------------------------------------------|--------------|
+| `yaml`  | `Matter::yaml()`, `Error::Yaml`              | `yaml_serde` |
+| `toml`  | `Matter::toml()`, `Error::Toml`              | `toml`       |
+| `tokio` | `read()`, `write()`, `Document`, `Error::Io` | `tokio`      |
+
+`yaml` is the default, since that is what frontmatter usually is. `parse()` needs at least one parser and follows the
+fence; `tokio` wraps the same split and parsers in `tokio::fs` and needs a format feature for anything to deserialize
+with. With no features at all, the crate is `split()`, `Options` and byte offsets only.
 
 ## Splitting
 
@@ -34,9 +48,10 @@ their offset, so a position inside `meta()` can be reported as a position inside
 let line = doc[..matter.meta_offset() + error_offset].matches('\n').count() + 1;
 ```
 
-## Parsing YAML
+## Parsing YAML and TOML
 
-YAML is what frontmatter usually is, so `parse` splits the document and deserializes the block in one call:
+YAML is what frontmatter usually is, so `parse` splits the document and deserializes the block in one call, picking the
+parser from the fence it found:
 
 ```rust
 use serde::Deserialize;
@@ -49,35 +64,80 @@ struct Skill {
     allowed_tools: Vec<String>,
 }
 
-let doc = std::fs::read_to_string("SKILL.md")?;
-let (skill, body) = headmatter::parse::<Skill>(&doc)?;
+let doc = std::fs::read_to_string("SKILL.md") ?;
+let (skill, body) = headmatter::parse::<Skill>( & doc) ?;
 ```
 
 When the offsets or the untouched block are needed as well, do the two steps yourself:
 
 ```rust
-let matter = headmatter::split(&doc)?;
-let skill: Skill = matter.yaml()?;   // the fenced block, as YAML
+let matter = headmatter::split( & doc) ?;
+let skill: Skill = matter.yaml() ?;   // the fenced block, as YAML
 let body = matter.body();            // the Markdown that follows
 ```
 
-The block is handed to `yaml_serde::from_str` untouched, so block scalars, anchors, comments and quoting behave
-exactly as they do in any other YAML document. `Matter::yaml()` reports `yaml_serde::Error` directly, while `parse`
-wraps it in this crate's `Error::Yaml` next to `Error::Unclosed`, so both failure modes share one type.
-
-A document with no frontmatter has an empty block, which YAML reads as `null`, so deserializing one straight into a
-struct fails. Check `kind()` first when a missing block is a normal case:
+TOML frontmatter (`+++`) works the same way through `Matter::toml()`, once the `toml` feature is on:
 
 ```rust
-let matter = headmatter::split(&doc)?;
+let doc = "+++\nname = \"demo\"\nallowed-tools = [\"read\", \"write\"]\n+++\n# Title\n";
+
+let matter = headmatter::split(doc) ?;
+assert_eq!(matter.kind(), Some(headmatter::Kind::Toml));
+
+let skill: Skill = matter.toml() ?;
+```
+
+`parse` handles both formats without the caller branching on `kind()`, and reports a fence whose parser is not
+compiled in as `Error::Unsupported` rather than handing it to the other parser:
+
+```rust
+let (skill, body) = headmatter::parse::<Skill>( & doc) ?;   // `---` → YAML, `+++` → TOML
+```
+
+The block is handed to the parser untouched, so block scalars, anchors, comments, quoting and multi-line strings
+behave exactly as they do in any other YAML or TOML file. `Matter::yaml()` and `Matter::toml()` report the parser's own
+error type, while `parse` wraps it in this crate's `Error::Yaml` or `Error::Toml` next to `Error::Unclosed`, so both
+failure modes share one type. Neither method checks the fence, so a `+++` block can still be read as YAML if you ask
+for it; `kind()` is there to make that choice explicit.
+
+One asymmetry worth knowing: a document with no frontmatter has an empty block, which YAML reads as `null` and TOML
+reads as a table with no keys. Deserializing an empty block straight into a struct with required fields fails in both
+cases, but for different reasons. Check `kind()` first when a missing block is a normal case:
+
+```rust
+let matter = headmatter::split( & doc) ?;
 let skill: Option<Skill> = match matter.kind() {
-    Some(headmatter::Kind::Yaml) => Some(matter.yaml()?),
-    _ => None,
+Some(headmatter::Kind::Yaml) => Some(matter.yaml() ? ),
+Some(headmatter::Kind::Toml) => Some(matter.toml() ? ),
+None => None,
 };
 ```
 
-TOML frontmatter (`+++`) stays with the caller: the `toml` crate already reads a `&str`, and there is no reason for
-this crate to pick a TOML library on your behalf.
+## Reading and writing files
+
+With the `tokio` feature, `read` and `write` wrap the split and the parsers in `tokio::fs`. `read` returns a
+`Document<T>`: the deserialized metadata plus the body owned as a `String`, since the file's contents are dropped once
+the block has been parsed.
+
+```rust
+let doc = headmatter::read::<Skill>("SKILL.md").await?;
+
+println!("{}", doc.value().name);
+println!("{}", doc.body());
+```
+
+`write` goes the other way and takes the format explicitly, because a fresh document has no fence to infer it from:
+
+```rust
+headmatter::write("SKILL.md", headmatter::Kind::Yaml, & skill, "# Title\n").await?;
+```
+
+It composes the block from scratch — fence, serialized value, fence, then the body verbatim — so it writes documents
+built in memory rather than rewriting existing ones: comments, quoting and key order of a file that was read earlier do
+not survive. Formatting has to be lost somewhere, and doing it here keeps `Matter` a pair of borrowed slices.
+
+A format whose feature is off is reported as `Error::Unsupported`, and file-system failures as `Error::Io`, so a single
+`Error` covers splitting, parsing and I/O.
 
 ## What counts as frontmatter
 
@@ -102,7 +162,7 @@ use headmatter::{Options, Unclosed, split_with};
 assert!(headmatter::split("---\n\n# Title\n").is_err());
 
 // For arbitrary Markdown: treat the whole document as body.
-let options = Options { unclosed: Unclosed::AsBody, ..Options::default() };
+let options = Options { unclosed: Unclosed::AsBody,..Options::default () };
 let matter = split_with("---\n\n# Title\n", options).expect("lenient mode never fails");
 assert_eq!(matter.kind(), None);
 ```
@@ -115,12 +175,11 @@ strict, like Jekyll and Hugo; otherwise every `---` further down could be mistak
 
 ## What this crate does not do
 
-- **No TOML or JSON deserialization.** YAML is the only format with a parser built in; for `+++` blocks `meta()` stays
-  raw text, and the `toml` crate is a `&str` away.
-- **No JSON frontmatter.** It has no line delimiter, so finding its end needs a real brace scanner, and `{`-prefixed
-  documents are vanishingly rare next to the line-fenced formats.
-- **No writing.** `Matter` borrows from the input, so a round-trip is string formatting at the call site. This crate
-  never has to decide how comments, quoting or line endings survive an edit.
+- **No JSON deserialization.** JSON has no line delimiter, so a `{`-prefixed block would need a real brace scanner; YAML
+  (`yaml_serde`) and TOML (`toml`) are the two formats with a parser built in.
+- **No comment-preserving edits.** `write` composes a fresh block out of a serialized value, so comments, quoting and
+  key order of a file that was read earlier do not survive. `Matter` borrows from the input, and a caller that needs
+  fidelity edits text it already has.
 - **No schema.** Validating `name`, `description` or `allowed-tools` belongs to the format that defines them.
 - **No trimming.** `body()` is byte-identical to the input tail, so offsets stay exact and nothing is silently dropped.
 
@@ -128,4 +187,4 @@ strict, like Jekyll and Hugo; otherwise every `---` further down could be mistak
 
 [`gray_matter`](https://crates.io/crates/gray_matter) is the mature, batteries-included option: one `Pod` type covers
 YAML, TOML and JSON, with custom engines on top. `headmatter` stays narrower — line-fenced blocks only, raw text and
-byte offsets always, YAML through `yaml_serde`, and nothing else.
+byte offsets always, YAML through `yaml_serde`, TOML through `toml`, and nothing else.

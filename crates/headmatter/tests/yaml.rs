@@ -1,5 +1,7 @@
 //! `Matter::yaml` deserialization.
 
+#![cfg(feature = "yaml")]
+
 use std::collections::HashMap;
 
 use headmatter::{Kind, split};

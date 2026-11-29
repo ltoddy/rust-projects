@@ -1,5 +1,7 @@
 //! One-step `parse` of metadata and body.
 
+#![cfg(feature = "yaml")]
+
 use headmatter::{Error, parse};
 use serde::Deserialize;
 
