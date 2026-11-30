@@ -9,11 +9,11 @@ turning it into a struct is one call, `Matter::yaml()` or `Matter::toml()`, or y
 
 ```toml
 [dependencies]
-headmatter = "0.2"                                        # `yaml`
-headmatter = { version = "0.2", features = ["toml"] }                    # `yaml` + `toml`
-headmatter = { version = "0.2", features = ["tokio"] }                   # `yaml` + file I/O
-headmatter = { version = "0.2", features = ["toml", "tokio"] }          # everything
-headmatter = { version = "0.2", default-features = false }              # splitting only
+headmatter = "0.3"                                        # `yaml`
+headmatter = { version = "0.3", features = ["toml"] }                    # `yaml` + `toml`
+headmatter = { version = "0.3", features = ["tokio"] }                   # `yaml` + file I/O
+headmatter = { version = "0.3", features = ["toml", "tokio"] }          # everything
+headmatter = { version = "0.3", default-features = false }              # splitting only
 ```
 
 Requires Rust 1.85+ (edition 2024). Splitting pulls in nothing at all; everything else is opt-in:
@@ -116,14 +116,31 @@ None => None,
 ## Reading and writing files
 
 With the `tokio` feature, `read` and `write` wrap the split and the parsers in `tokio::fs`. `read` returns a
-`Document<T>`: the deserialized metadata plus the body owned as a `String`, since the file's contents are dropped once
-the block has been parsed.
+`Document<T>`: where it came from, the deserialized metadata, and the body owned as a `String`, since the file's
+contents are dropped once the block has been parsed.
 
 ```rust
 let doc = headmatter::read::<Skill>("SKILL.md").await?;
 
-println!("{}", doc.value().name);
+println!("{}: {}", doc.path().display(), doc.value().name);
 println!("{}", doc.body());
+
+// (path, value, body)
+let (path, skill, body) = doc.into_parts();
+```
+
+The path is kept so a caller that collects documents and processes them later still knows each one's origin, and so
+relative links in the body can be resolved against the file's directory. `read` takes `impl Into<PathBuf>`, so an owned
+path is moved in rather than copied. Errors carry no path, because only the caller knows how its own error type should
+be attributed — wrap them where the path is at hand:
+
+```rust
+for path in paths {
+    match headmatter::read::< Skill > ( &path).await {
+        Ok(doc) => println ! ("{}: {}", doc.path().display(), doc.value().name),
+        Err(err) => eprintln ! ("{}: {err}", path.display()),
+    }
+}
 ```
 
 `write` goes the other way and takes the format explicitly, because a fresh document has no fence to infer it from:

@@ -20,7 +20,9 @@
 //! call — `Matter::yaml()` or `Matter::toml()`, or `parse()` for the split plus
 //! the right parser in one go — and each of those sits behind a Cargo feature.
 //! Reading and writing files is the same split and the same parsers, wrapped in
-//! `tokio::fs`.
+//! `tokio::fs`. `read()` hands back a `Document` that keeps the path it came
+//! from next to the metadata and the body, so a caller that collects documents
+//! and processes them later still knows each one's origin.
 //!
 //! # Cargo features
 //!
@@ -40,8 +42,8 @@
 //! offsets only:
 //!
 //! ```toml
-//! headmatter = { version = "0.2", default-features = false }
-//! headmatter = { version = "0.2", features = ["toml", "tokio"] }
+//! headmatter = { version = "0.3", default-features = false }
+//! headmatter = { version = "0.3", features = ["toml", "tokio"] }
 //! ```
 //!
 //! # What counts as frontmatter

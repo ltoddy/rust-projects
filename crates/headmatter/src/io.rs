@@ -1,26 +1,39 @@
 //! File I/O on top of [`split`] and the parsers.
 //!
-//! `read()` returns a [`Document`] with the metadata already deserialized,
-//! `write()` composes a fresh document and puts it on disk. The whole module is
-//! gated on the `tokio` feature; a format feature is needed to succeed, not to
-//! compile, so a block whose parser or serializer is missing is reported as
-//! [`Error::Unsupported`] instead.
+//! `read()` returns a [`Document`] with the metadata already deserialized and
+//! the file it came from, `write()` composes a fresh document and puts it on
+//! disk. The whole module is gated on the `tokio` feature; a format feature is
+//! needed to succeed, not to compile, so a block whose parser or serializer is
+//! missing is reported as [`Error::Unsupported`] instead.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::{Error, Kind, parse_toml, parse_yaml, split};
 
-/// A document read from a file: metadata already deserialized, plus the body.
+/// A document read from a file: where it came from, the metadata already
+/// deserialized, and the body.
 ///
-/// Returned by [`read`]. The body is owned because the file's contents are
-/// dropped once the metadata has been deserialized.
+/// Returned by [`read`]. Everything here is owned, because the file's contents
+/// are dropped once the metadata has been deserialized. The path is kept
+/// alongside them so a caller that collects documents and processes them later
+/// still knows each one's origin — and so relative links in the body can be
+/// resolved against the file's directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document<T> {
+    path: PathBuf,
     value: T,
     body: String,
 }
 
 impl<T> Document<T> {
+    /// The file this document was read from.
+    ///
+    /// A record of origin, not a live handle: this is the path as given to
+    /// [`read`], so it goes stale if the file is moved afterwards.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// The deserialized metadata.
     pub fn value(&self) -> &T {
         &self.value
@@ -31,9 +44,10 @@ impl<T> Document<T> {
         &self.body
     }
 
-    /// Consume the document, returning the metadata and the body.
-    pub fn into_parts(self) -> (T, String) {
-        (self.value, self.body)
+    /// Consume the document, returning the source path, the metadata and the
+    /// body.
+    pub fn into_parts(self) -> (PathBuf, T, String) {
+        (self.path, self.value, self.body)
     }
 }
 
@@ -43,11 +57,32 @@ impl<T> Document<T> {
 /// [`Error::Io`] for the read itself. The fence's parser has to be compiled in
 /// as well, or the block is reported as [`Error::Unsupported`].
 ///
+/// Takes `impl Into<PathBuf>` so a caller that already owns a path can move it
+/// in rather than copy it; the path comes back out as [`Document::path`].
+///
 /// # Errors
 ///
 /// [`Error::Io`] when the file cannot be read, [`Error::Unclosed`] when the
 /// opening fence has no closing line, and whatever `parse()` reports for the
 /// block itself.
+///
+/// No error carries the path. Only the caller knows how its own error type
+/// should be attributed and what else belongs there, so wrap them where the
+/// path is at hand — a scan over many files wants the file named on every
+/// failure, not just on I/O:
+///
+/// ```no_run
+/// # use serde::Deserialize;
+/// # #[derive(Deserialize)]
+/// # struct Skill { name: String }
+/// # async fn demo(path: &std::path::Path) -> Result<(), String> {
+/// let doc = headmatter::read::<Skill>(path)
+///     .await
+///     .map_err(|err| format!("{}: {err}", path.display()))?;
+/// # let _ = doc;
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Examples
 ///
@@ -58,16 +93,20 @@ impl<T> Document<T> {
 /// # async fn demo() -> Result<(), headmatter::Error> {
 /// let doc = headmatter::read::<Skill>("SKILL.md").await?;
 ///
-/// let (skill, body) = doc.into_parts();
-/// assert_eq!(skill.name, "demo");
+/// assert_eq!(doc.path(), std::path::Path::new("SKILL.md"));
+/// assert_eq!(doc.value().name, "demo");
+///
+/// let (path, skill, body) = doc.into_parts();
+/// println!("{}: {} body bytes", path.display(), body.len());
 /// # Ok(())
 /// # }
 /// ```
-pub async fn read<T>(path: impl AsRef<Path>) -> Result<Document<T>, Error>
+pub async fn read<T>(path: impl Into<PathBuf>) -> Result<Document<T>, Error>
 where
     T: serde::de::DeserializeOwned,
 {
-    let text = tokio::fs::read_to_string(path).await?;
+    let path = path.into();
+    let text = tokio::fs::read_to_string(&path).await?;
     let matter = split(&text)?;
 
     let value = match matter.kind() {
@@ -75,7 +114,7 @@ where
         Some(Kind::Yaml) | None => parse_yaml(&matter)?,
     };
 
-    Ok(Document { value, body: matter.body().to_owned() })
+    Ok(Document { path, value, body: matter.body().to_owned() })
 }
 
 /// Serialize metadata into a document and write it to a file.

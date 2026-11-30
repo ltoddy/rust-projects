@@ -35,9 +35,58 @@ async fn reads_yaml_frontmatter_and_body_from_a_file() {
     let doc = read::<Skill>(&path).await.expect("read");
     std::fs::remove_file(&path).expect("cleanup");
 
+    assert_eq!(doc.path(), path);
     assert_eq!(doc.value().name, "demo");
     assert_eq!(doc.value().allowed_tools, ["read"]);
     assert_eq!(doc.body(), "# Title\n\nBody.\n");
+}
+
+#[cfg(feature = "yaml")]
+#[tokio::test]
+async fn into_parts_returns_the_source_path_first() {
+    let path = temp_file("into-parts");
+    tokio::fs::write(&path, "---\nname: demo\n---\nBody.\n").await.expect("write fixture");
+
+    let doc = read::<Skill>(&path).await.expect("read");
+    std::fs::remove_file(&path).expect("cleanup");
+
+    let (source, skill, body) = doc.into_parts();
+    assert_eq!(source, path);
+    assert_eq!(skill.name, "demo");
+    assert_eq!(body, "Body.\n");
+}
+
+#[cfg(feature = "yaml")]
+#[tokio::test]
+async fn a_pathbuf_can_be_moved_in_and_comes_back_out() {
+    let path = temp_file("moved-path");
+    tokio::fs::write(&path, "---\nname: demo\n---\nBody.\n").await.expect("write fixture");
+
+    // No borrow: the owned path is handed over and handed back.
+    let doc = read::<Skill>(path.clone()).await.expect("read");
+    std::fs::remove_file(&path).expect("cleanup");
+
+    assert_eq!(doc.path(), path);
+    assert_eq!(doc.into_parts().0, path);
+}
+
+#[cfg(feature = "yaml")]
+#[tokio::test]
+async fn documents_from_different_files_are_not_equal() {
+    let first_path = temp_file("same-content-a");
+    let second_path = temp_file("same-content-b");
+    let text = "---\nname: demo\n---\nBody.\n";
+    tokio::fs::write(&first_path, text).await.expect("write first fixture");
+    tokio::fs::write(&second_path, text).await.expect("write second fixture");
+
+    let first = read::<Skill>(&first_path).await.expect("read first");
+    let second = read::<Skill>(&second_path).await.expect("read second");
+    std::fs::remove_file(&first_path).expect("cleanup");
+    std::fs::remove_file(&second_path).expect("cleanup");
+
+    // Same metadata and body, different origin: a document is the origin too.
+    assert_ne!(first, second);
+    assert_eq!(first.body(), second.body());
 }
 
 #[cfg(feature = "toml")]

@@ -1,6 +1,6 @@
 [package]
 name = "headmatter"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Zero-copy frontmatter splitting: separate a document's metadata block from its body without copying either, made by Aries"
