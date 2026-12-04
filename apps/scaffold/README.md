@@ -7,9 +7,10 @@
 目前支持以下两种语言的快速初始化：
 
 - 🦀 **Rust**
+    - 缺少 `Cargo.toml` 时执行 `cargo init --vcs none`，随后在项目目录没有 `.git` 时执行 `git init`
+    - 每次初始化都用 Rust 模板写入 `.gitignore`，覆盖已有内容
     - 自动生成 `rust-toolchain.toml`
     - 自动生成 `rustfmt.toml`
-    - 自动生成包含常用命令的 `justfile`
 
 - 🐍 **Python**
     - 自动调用 `uv init` 初始化项目（如果 `pyproject.toml` 不存在）
@@ -20,7 +21,7 @@
 
 在使用本脚手架生成的环境时，建议（或必须）安装以下工具：
 
-- [Just](https://github.com/casey/just) - 用于运行 `justfile` 中定义的任务。
+- [Just](https://github.com/casey/just) - 用于运行 Python 项目 `justfile` 中定义的任务。
 - [uv](https://github.com/astral-sh/uv) - Python 项目初始化强依赖此工具。
 
 ## 安装

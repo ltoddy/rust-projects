@@ -71,7 +71,6 @@ fn init_rust_files(root: &Path) {
             include_str!("templates/rust/rust-toolchain.toml"),
         ),
         ("rustfmt.toml", root.join("rustfmt.toml"), include_str!("templates/rust/rustfmt.toml")),
-        ("justfile", root.join("justfile"), include_str!("templates/rust/justfile")),
     ];
 
     for (filename, file_path, content) in files {
