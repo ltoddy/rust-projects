@@ -7,8 +7,8 @@
 目前支持以下两种语言的快速初始化：
 
 - 🦀 **Rust**
-    - 缺少 `Cargo.toml` 时执行 `cargo init --vcs none`，随后在项目目录没有 `.git` 时执行 `git init`
-    - 每次初始化都用 Rust 模板写入 `.gitignore`，覆盖已有内容
+    - 缺少 `Cargo.toml` 时执行 `cargo init --vcs none`，随后尝试 `git init`
+    - 使用 Rust 模板创建 `.gitignore`，已有文件不覆盖
     - 自动生成 `rust-toolchain.toml`
     - 自动生成 `rustfmt.toml`
 

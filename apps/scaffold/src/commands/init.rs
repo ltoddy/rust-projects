@@ -53,7 +53,8 @@ fn init_rust_files(root: &Path) {
             format!("in {}", root.display()).dimmed()
         );
 
-        shell("cargo init", root);
+        shell("cargo init --vcs none", root);
+        shell("git init", root);
     } else {
         println!(
             "{} {}",
@@ -65,6 +66,7 @@ fn init_rust_files(root: &Path) {
     let mut all_files_created = true;
 
     let files = vec![
+        (".gitignore", root.join(".gitignore"), include_str!("templates/rust/.gitignore")),
         (
             "rust-toolchain.toml",
             root.join("rust-toolchain.toml"),
