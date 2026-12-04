@@ -5,7 +5,6 @@ use clap::Parser;
 use colored::*;
 
 use crate::shell::shell_with_args;
-use crate::theme;
 
 #[derive(Parser, Debug)]
 pub struct DoctorArgs {
@@ -34,18 +33,18 @@ struct Dependency {
 }
 
 impl Dependency {
-    fn install(&self, theme: &theme::Theme) -> bool {
+    fn install(&self) -> bool {
         let Some(cmd) = self.install_cmd else {
             println!(
                 "    {} No automatic install command available. Please install {} manually.",
-                "–".color(theme.yellow()),
-                self.name.color(theme.magenta())
+                "–".yellow(),
+                self.name.magenta()
             );
             return false;
         };
 
-        let name_colored = self.name.color(theme.magenta());
-        println!("    {} Installing {} via: {} ...", "→".color(theme.cyan()), name_colored, cmd.dimmed());
+        let name_colored = self.name.magenta();
+        println!("    {} Installing {} via: {} ...", "→".cyan(), name_colored, cmd.dimmed());
 
         let workdir = std::env::current_dir().unwrap_or(PathBuf::from("."));
 
@@ -61,22 +60,21 @@ impl Dependency {
 
         // Verify installation
         if get_version(self.command).is_some() {
-            println!("    {} {} installed successfully!", "✓".color(theme.green()), name_colored);
+            println!("    {} {} installed successfully!", "✓".green(), name_colored);
             true
         } else {
-            println!("    {} Failed to verify {} installation.", "✗".color(theme.red()), name_colored);
+            println!("    {} Failed to verify {} installation.", "✗".red(), name_colored);
             false
         }
     }
 }
 
 pub fn execute(args: DoctorArgs) {
-    let theme = theme::detect();
     let fix = args.fix;
 
-    println!("{}", "Checking environment dependencies...".color(theme.cyan()).bold());
+    println!("{}", "Checking environment dependencies...".cyan().bold());
     if fix {
-        println!("{}", "(Fix mode enabled)".color(theme.yellow()));
+        println!("{}", "(Fix mode enabled)".yellow());
     }
     println!();
 
@@ -121,22 +119,22 @@ pub fn execute(args: DoctorArgs) {
     let mut all_ok = true;
 
     for dep in &mut dependencies {
-        let name_colored = dep.name.color(theme.magenta());
+        let name_colored = dep.name.magenta();
         let desc = format!("({})", dep.description).dimmed();
-        let required_tag = if dep.required { "required".color(theme.yellow()) } else { "optional".dimmed() };
+        let required_tag = if dep.required { "required".yellow() } else { "optional".dimmed() };
 
         if let Some(version) = get_version(dep.command) {
-            let version_colored = version.color(theme.green());
-            println!("  {} {} {} {}", "✓".color(theme.green()), name_colored, version_colored, desc);
+            let version_colored = version.green();
+            println!("  {} {} {} {}", "✓".green(), name_colored, version_colored, desc);
         } else if fix && dep.install_cmd.is_some() {
-            let installed = dep.install(&theme);
+            let installed = dep.install();
             if !installed {
                 all_ok = false;
                 println!(
                     "  {} {} {} {} {}",
-                    "✗".color(theme.red()),
+                    "✗".red(),
                     name_colored,
-                    "installation failed".color(theme.red()),
+                    "installation failed".red(),
                     desc,
                     required_tag
                 );
@@ -147,13 +145,9 @@ pub fn execute(args: DoctorArgs) {
             }
             println!(
                 "  {} {} {} {} {}",
-                if dep.required { "✗" } else { "–" }.color(if dep.required { theme.red() } else { theme.yellow() }),
+                if dep.required { "✗".red() } else { "–".yellow() },
                 name_colored,
-                if dep.required { "not found" } else { "not installed" }.color(if dep.required {
-                    theme.red()
-                } else {
-                    theme.yellow()
-                }),
+                if dep.required { "not found".red() } else { "not installed".yellow() },
                 desc,
                 required_tag
             );
@@ -163,12 +157,12 @@ pub fn execute(args: DoctorArgs) {
     println!();
 
     if all_ok {
-        println!("{}", "All required dependencies are satisfied!".color(theme.green()).bold());
+        println!("{}", "All required dependencies are satisfied!".green().bold());
     } else {
         println!(
             "{}",
             "Some required dependencies are missing. Please install them to use all features."
-                .color(theme.red())
+                .red()
                 .bold()
         );
         std::process::exit(1);

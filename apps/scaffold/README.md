@@ -7,14 +7,14 @@
 目前支持以下两种语言的快速初始化：
 
 - 🦀 **Rust**
-  - 自动生成 `rust-toolchain.toml`
-  - 自动生成 `rustfmt.toml`
-  - 自动生成包含常用命令的 `justfile`
+    - 自动生成 `rust-toolchain.toml`
+    - 自动生成 `rustfmt.toml`
+    - 自动生成包含常用命令的 `justfile`
 
 - 🐍 **Python**
-  - 自动调用 `uv init` 初始化项目（如果 `pyproject.toml` 不存在）
-  - 通过 `uv add --dev ruff ty` 将开发依赖写入 `pyproject.toml` 并提前安装
-  - 自动生成 `justfile`，通过 `uv run` 使用项目环境中的工具执行检查和格式化
+    - 自动调用 `uv init` 初始化项目（如果 `pyproject.toml` 不存在）
+    - 通过 `uv add --dev ruff ty` 将开发依赖写入 `pyproject.toml` 并提前安装
+    - 自动生成 `justfile`，通过 `uv run` 使用项目环境中的工具执行检查和格式化
 
 ## 依赖要求
 
@@ -75,5 +75,6 @@ scaffold init python ./my-python-app
 ## 技术栈
 
 本项目本身使用 Rust 开发，核心依赖包括：
+
 - `clap` - 强大的命令行参数解析器
 - `colored` - 终端文本着色
