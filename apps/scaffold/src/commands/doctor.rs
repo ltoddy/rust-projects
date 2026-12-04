@@ -1,10 +1,11 @@
+use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
 
 use clap::Parser;
 use colored::*;
 
-use crate::shell::shell_with_args;
+use crate::shell::{shell, shell_with_args};
 
 #[derive(Parser, Debug)]
 pub struct DoctorArgs {
@@ -14,7 +15,7 @@ pub struct DoctorArgs {
 }
 
 /// Get the version string of a command (e.g., "cargo 1.80.0").
-fn get_version(cmd: &str) -> Option<String> {
+fn get_version(cmd: impl AsRef<OsStr>) -> Option<String> {
     Command::new(cmd)
         .arg("--version")
         .output()
@@ -50,12 +51,9 @@ impl Dependency {
 
         // For shell commands with pipes or complex syntax, we use sh -c
         if cmd.contains(" | ") || cmd.contains(" && ") {
-            shell_with_args("sh", &["-c", cmd], &workdir);
+            shell_with_args("sh", ["-c", cmd], &workdir);
         } else {
-            let mut parts = cmd.split_whitespace();
-            let program = parts.next().unwrap_or("");
-            let args: Vec<&str> = parts.collect();
-            shell_with_args(program, &args, &workdir);
+            shell(cmd, &workdir);
         }
 
         // Verify installation

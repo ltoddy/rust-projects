@@ -132,7 +132,7 @@ fn init_python_files(root: &Path) {
         );
     } else {
         println!("{} {}", "Running uv init...".cyan(), format!("in {}", root.display()).dimmed());
-        shell_with_args("uv", &["init"], root);
+        shell_with_args("uv", ["init"], root);
     }
 
     println!(
@@ -140,7 +140,7 @@ fn init_python_files(root: &Path) {
         "Running uv add --dev ruff ty...".cyan(),
         format!("in {}", root.display()).dimmed()
     );
-    shell_with_args("uv", &["add", "--dev", "ruff", "ty"], root);
+    shell_with_args("uv", ["add", "--dev", "ruff", "ty"], root);
 
     create_python_justfile(root);
 
