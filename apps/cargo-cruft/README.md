@@ -1,11 +1,15 @@
 # cargo-cruft
 
-删掉 Cargo `target` 目录里再也不会被用到的那部分产物。`cargo clean` 只能整个目录清空，`cargo-cruft` 把范围收窄到四类确定不会再被复用的垃圾：
+不带选项的 `cargo clean` 会清空构建目录；`cargo-cruft` 根据当前锁文件和磁盘上的构建目录，只挑出以下四类清理候选。这些是启发式判定，不保证候选以后都不会被
+Cargo 复用：
 
-- **packages that left Cargo.lock** —— 构建单元对应的包已经不在 `Cargo.lock` 里，产物再也不会被链接。
-- **units whose artifacts are gone** —— `out` 目录还在，但里面只剩 `.d` 依赖信息，没有任何真正的产物，说明上一次构建被打断。
-- **leftovers no build owns** —— `build/<package>/<hash>` 下有目录却没有 `fingerprint`，cargo 从未记录过这个单元，不归任何一次构建所有。
-- **incremental data** —— `<profile>/incremental` 下的增量缓存，删掉只会让下一次构建慢一点。
+- **packages that left Cargo.lock** —— 按包名与能从 `.d` 文件推断出的版本匹配，在当前 `Cargo.lock` 中找不到对应的包；不比对包来源。
+- **units whose artifacts are gone** —— `out` 目录存在，但没找到 `.d` 依赖信息以外的普通文件。
+- **leftovers no build owns** —— `build/<package>/<hash>` 目录下没有 `fingerprint` 目录。
+- **incremental data** —— 已识别出构建单元的 profile 下，匹配 `<crate>-<hash>` 命名的增量缓存；清理后后续构建可能变慢。
+
+> **没有预览模式。** `cargo cruft` 会在打印报告后立即删除候选项，不等待确认。
+> 额外参数会被忽略，`cargo cruft --help` 和 `cargo cruft --dry-run` 同样可能触发删除。
 
 ## 输出
 
@@ -37,8 +41,8 @@ reclaimable: 4.6 MiB of 4.6 MiB
 deleted 7 paths, freed 4.6 MiB
 ```
 
-先按 profile 分组、再按对象名聚合，右侧是该条目占用的磁盘空间；每个 profile 下每类只展示空间最大的 12
-条。报告之后立刻执行删除，所以这条命令执行完就已经清理过了。
+先按 profile 分组、再按对象名聚合，右侧是各条目预计可回收的磁盘空间；每个 profile 下每类只展示可回收空间最大的 12 条。
+未展示的候选项也会被清理。
 
 条目名的来源各不相同：`serde 1.0.219` 的版本号是从 dep-info 文件里反推出来的（目录名只带包名和哈希）；`3c6f8e2b0d1a5f47`
 是没有归主的残留，只能显示哈希目录名；`incremental` 下的目录名形如 `<crate>-<hash>`，按 crate 名聚合。
@@ -52,7 +56,7 @@ $ cargo install cargo-cruft
 从源码构建：
 
 ```console
-$ git clone https://github.com/ltoddy/rust-projects
+$ git clone https://github.com/ltoddy/rust-projects.git
 $ cd rust-projects
 $ cargo install --path apps/cargo-cruft
 ```
@@ -63,23 +67,28 @@ $ cargo install --path apps/cargo-cruft
 Usage: cargo cruft
 ```
 
-没有参数。在项目根目录下运行，读取当前目录的 `target/` 与 `Cargo.lock`：`target/` 不存在时直接退出，`Cargo.lock`
-读不到时只警告一声（此时无法判断哪些包已经离开依赖图，其余三类照常报告）。
+在包含 `target/` 和 `Cargo.lock` 的项目或工作区根目录运行。程序只检查当前目录，不向上查找工作区根目录，也不读取 Cargo 的自定义
+target 或 build 目录设置。
+`target/` 不存在时直接退出；`Cargo.lock` 读不到时会发出警告，跳过离开锁文件的包这一类，仍会清理其余候选项。
 
 ## 细节
 
-- 体积统计用 `st_blocks`（真实占用磁盘空间）而不是文件长度，因此稀疏文件也算得准。
-- 同一 inode 只计一次。cargo 会把最终产物硬链接到 `<profile>/` 根目录和 `<profile>/examples/`
-  ，这些副本跟着对应单元一起删除，既不会重复计入体积，也不会留下悬空残留。
-- 带 build script 的单元不参与 "artifacts are gone" 的判定，因为这类单元的 `out` 目录本来就只放中间文件。
-- 扫描前对每个 profile 的 `.cargo-lock` 加排它锁：有 cargo 正在写这个目录时立刻失败，不会删掉活跃构建的产物。
-- 退出码：`0` 表示全部删除成功或本来就无可清理；`1` 表示有路径删除失败，明细在 stderr。
+- Unix 上按 `st_blocks` 统计空间，同一 inode 只计一次。`<profile>/` 和 `<profile>/examples/`
+  中识别到的产物硬链接会随对应单元删除；如果还有不在删除范围内的硬链接，相应空间不会计入可回收空间。其他平台按路径区分文件，以文件长度向上取整到
+  4 KiB 估算。
+- 带有 `run-build-script-*` fingerprint JSON 的构建单元不参与 `units whose artifacts are gone` 的判定。
+- 扫描前必须打开每个已识别 profile 的 `.cargo-lock` 并取得独占锁。任意一个锁文件缺失、无法打开或无法加锁，都会在扫描和删除之前退出。
+- 退出码：`0` 表示清理成功或没有可清理项；`1` 表示执行失败，例如无法加锁或有路径删除失败，错误写入 stderr。
 
 ## 范围
 
-只处理 `<profile>/build` 与 `<profile>/incremental` 两类目录，`target/doc`、`target/package` 等不予触碰。识别 profile
-看目录里是否有 `.cargo-lock`、`build`、`incremental`、`deps`、`.fingerprint` 中的任意一项，因此 `target/<triple>/<profile>`
-这样的交叉编译产物会作为独立 profile 单独统计。
+候选项来自 `<profile>/build` 和 `<profile>/incremental`；`target/doc`、`target/package` 等不在清理范围内。
+构建单元只支持 `build/<package>/<hash>/fingerprint` 这一新版布局，其中 `<hash>` 是 16 位十六进制字符串。旧布局
+`build/<package>-<hash>` 不会被识别为构建单元；如果一个 profile 里没有识别出带 fingerprint JSON 的构建单元，也不会清理该
+profile 的增量缓存。
 
-尚未覆盖的情况：`Cargo.toml` 的 feature 组合或 `[profile]` 改动留下的单元、`target/tmp` 之类 cargo 自己的临时目录。这些都需要
-cargo 自己裁决，`cargo clean` 依然是唯一可靠的兜底。
+目录中出现 `.cargo-lock`、`build`、`incremental`、`deps`、`.fingerprint` 中的任一标记即可识别为 profile；
+`target/<triple>/<profile>` 下的交叉编译产物也会单独统计。
+
+此工具不会仅因 Cargo feature 组合或 `[profile]` 改动就判定旧单元应被删除，也不会清理 `target/tmp` 等 Cargo 临时目录。如需彻底清理，使用
+`cargo clean`。
