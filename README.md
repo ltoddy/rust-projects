@@ -2,8 +2,8 @@
 
 ## 工具
 
-- [cargo-cruft](apps/cargo-cruft) — 清理 Cargo `target` 目录里不会再被任何构建复用的产物
-- [cloc](apps/cloc) — 统计目录下各语言的代码行、注释行与空行，类似 cloc
+- [cargo-cruft](apps/cargo-cruft) — 清理 Cargo `target` 目录中的残留构建产物和增量缓存
+- [cloc](apps/cloc) — 统计目录下各语言的代码行、注释行与空行
 - [tokstat](apps/tokstat) — 统计目录下文本文件经 tokenizer 处理后的 token 量
 
 ## 库

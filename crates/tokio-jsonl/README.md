@@ -9,7 +9,7 @@ the codec can also be used directly with `FramedRead` / `FramedWrite`.
 
 ```toml
 [dependencies]
-tokio-jsonl = "0.1"
+tokio-jsonl = "0.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
 ```
@@ -18,26 +18,37 @@ Requires Rust 1.85+ (edition 2024).
 
 ## Cargo features
 
-Both features are on by default. The codec and the in-memory reader / writer need neither, so
-`default-features = false` still gives you `JsonlCodec`, `JsonlReader` and `JsonlWriter` over any `AsyncRead` /
-`AsyncWrite`.
+Both features are on by default. With `default-features = false`, `JsonlCodec` is still available, and `JsonlReader`
+and `JsonlWriter` still work with a source implementing `AsyncRead + Unpin` or a destination implementing
+`AsyncWrite + Unpin`, respectively. These can be sockets, pipes, in-memory buffers, or file handles supplied by the
+caller; the `Unpin` bound applies to the I/O type, not the record type.
 
 | Feature      | Adds                                                                                                              | Pulls in                                               |
 |--------------|-------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------|
 | `fs`         | `JsonlReader::open`, `JsonlWriter::open` / `create` / `sync`, `read_all` / `write_all` / `append_all`             | `tokio/fs`                                             |
 | `background` | `spawn_writer`, `spawn_writer_with`, `WriterConfig`, `JsonlHandle`, `SyncPolicy`, `RotationConfig` (implies `fs`) | `tokio/rt`, `tokio/sync`, `tokio/time`, `tokio/macros` |
 
+To build without the file helpers or background writer:
+
 ```toml
-tokio-jsonl = { version = "0.1", default-features = false }
-tokio-jsonl = { version = "0.1", default-features = false, features = ["fs"] }
+tokio-jsonl = { version = "0.2", default-features = false }
 ```
 
-The first line is the in-memory-only build, the second adds the file helpers.
+To enable the file helpers without the background writer:
+
+```toml
+tokio-jsonl = { version = "0.2", default-features = false, features = ["fs"] }
+```
 
 ## Appending to a file
 
 `JsonlWriter::open` opens in append mode: an existing file is extended, a missing one is created. Records are buffered,
 so a hot loop does not turn every record into a syscall.
+
+Before appending to an existing nonempty file, ensure its last byte is LF (`\n`). `JsonlWriter::open`, `append_all`,
+and the background writer do not insert a separator before the first appended record, so without LF it would join the
+previous line. This check is not needed for a new file, including when rotation creates a new active file before
+writing the record. If rotation is enabled but the record still goes into the existing file, the LF requirement applies.
 
 ```rust
 use serde::Serialize;
@@ -121,12 +132,25 @@ Dropping the last handle only initiates best-effort draining and cannot report i
 For small files the crate mirrors `std::fs`, so a script never has to name the reader or writer types:
 
 ```rust
-let events = vec![Event { level: "info".into() }];
+use serde::{Deserialize, Serialize};
 
-tokio_jsonl::write_all("events.jsonl", events).await?; // truncates the file
-tokio_jsonl::append_all("events.jsonl", vec![Event { level: "warn".into() }]).await?;
+#[derive(Serialize, Deserialize)]
+struct Event {
+    level: String,
+}
 
-let events: Vec<Event> = tokio_jsonl::read_all("events.jsonl").await?;
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = "one-shot-events.jsonl";
+    tokio_jsonl::write_all(path, [Event { level: "info".into() }]).await?; // truncates the file
+    tokio_jsonl::append_all(path, [Event { level: "warn".into() }]).await?;
+
+    let events: Vec<Event> = tokio_jsonl::read_all(path).await?;
+    for event in events {
+        println!("{}", event.level);
+    }
+    Ok(())
+}
 ```
 
 All three return the crate's `Error`. `read_all` uses the default strict reader: a malformed line fails the call with
@@ -139,6 +163,8 @@ After a file write/flush error, stop appending and inspect or repair the tail be
 `spawn_writer` for a long-lived appender rather than repeated `append_all` calls.
 
 ## Reading
+
+This example reads the `events.jsonl` file created by the first appending example above.
 
 ```rust
 use serde::Deserialize;
@@ -226,7 +252,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = WriterConfig::new()
         .sync_policy(SyncPolicy::OnFlush)
         .rotation(RotationConfig { max_bytes: 16 * 1024 * 1024, max_files: 3 });
-    let handle = tokio_jsonl::spawn_writer_with::<u64>("events.jsonl", config).await?;
+    let handle = tokio_jsonl::spawn_writer_with::<u64>("rotating-events.jsonl", config).await?;
     handle.write_confirmed(42).await?; // OnFlush also syncs this flush
     handle.close().await?; // drain, flush + sync, and wait for task exit
     Ok(())
@@ -284,13 +310,15 @@ is `None` (no file cap), and it cannot be combined with rotation.
 | Total file size cap                | `None`           | `WriterConfig::max_file_size`                                         |
 | Rotation                           | `None`           | `WriterConfig::rotation`                                              |
 
-Neither the reader nor the background writer limits how long a record may be: the whole record is serialized and
-buffered. `max_file_size` and `RotationConfig::max_bytes` bound the file, not the record, and a record that does not fit
-is rejected on the caller with `Error::FileSizeLimit`.
+There is no independent line or record length limit: the reader buffers a whole line and the background writer
+serializes a whole record before checking its size. If a serialized record (including LF) exceeds the configured file
+limit by itself, the handle rejects it before enqueueing. If it fits on its own but exceeds the active file's remaining
+capacity, the worker rotates before writing when rotation is configured; otherwise it rejects the record. In both
+rejection cases, the write call returns `Error::FileSizeLimit`.
 
-### Compatibility notes
+### Migrating from 0.1 to 0.2
 
-These reliability changes affect the current API without a version bump:
+When upgrading from 0.1 to 0.2, check these API changes:
 
 - Line-length limiting is gone on both sides: `DEFAULT_MAX_LINE_LENGTH`, `Error::LineTooLong`,
   `Error::RecordTooLarge`, `JsonlCodec::with_max_line_length`, `ReaderConfig::max_line_length` and
@@ -323,24 +351,38 @@ Re-run benchmarks with your limits, sync policy and rotation settings before dra
 ## Using the codec directly
 
 `JsonlCodec` provides the format's `Decoder` / `Encoder` implementation. Its direct decoder emits values (`Item = T`)
-and returns malformed-line errors as decoder errors; use `JsonlReader` / `ReaderStream` for recovery and positions:
+and returns malformed-line errors as decoder errors; use `JsonlReader` / `ReaderStream` for recovery and positions.
+For this example, declare these direct dependencies in your `Cargo.toml`:
+
+```toml
+[dependencies]
+tokio-jsonl = { version = "0.2", default-features = false }
+bytes = "1"
+serde_json = "1"
+tokio-util = { version = "0.7", features = ["codec"] }
+```
 
 ```rust
 use bytes::BytesMut;
+use serde_json::{Value, json};
+use tokio_jsonl::JsonlCodec;
 use tokio_util::codec::{Decoder, Encoder};
 
-let mut codec = tokio_jsonl::JsonlCodec::<serde_json::Value>::new();
-let mut buf = BytesMut::new();
-codec.encode(serde_json::json!({ "level": "info" }), & mut buf) ?;
-assert_eq!(&buf[..], b"{\"level\":\"info\"}\n");
+fn main() -> Result<(), tokio_jsonl::Error> {
+    let mut codec = JsonlCodec::<Value>::new();
+    let mut buf = BytesMut::new();
+    codec.encode(json!({ "level": "info" }), &mut buf)?;
+    assert_eq!(&buf[..], b"{\"level\":\"info\"}\n");
 
-while let Some(value) = codec.decode( & mut buf)? {
-println ! ("{value}");
+    while let Some(value) = codec.decode(&mut buf)? {
+        println!("{value}");
+    }
+    Ok(())
 }
 ```
 
-Pass it to `FramedRead` / `FramedWrite` to get `Stream` / `Sink` access — that needs `futures-util` (for `StreamExt` and
-`SinkExt`) or `tokio-stream` (for `StreamExt`) in your own dependencies. Note that `SinkExt::send` flushes after every
-record; use `feed` plus a periodic `flush` if you are appending in bulk. A bare `FramedRead` does not provide the
-reader's
+Pass the codec to `FramedRead` / `FramedWrite` for `Stream` / `Sink` access. For `StreamExt` methods such as `next`,
+add `futures-util = "0.3"` or `tokio-stream = "0.1"` to your dependencies. For `SinkExt` methods, enable the
+`futures-util` `sink` feature: `futures-util = { version = "0.3", features = ["sink"] }`. `SinkExt::send` flushes
+after each record; use `feed` plus periodic `flush` for bulk appends. A bare `FramedRead` does not provide the reader's
 `Report` / `Skip` recovery or permanent termination guarantees.
