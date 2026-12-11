@@ -1,11 +1,11 @@
-# rcloc
+# cloc
 
-统计目录下各语言的代码行、注释行与空行，类似 cloc。用 Rust 实现，多线程并行读取文件。
+统计目录下各语言的代码行、注释行与空行。用 Rust 实现，多线程并行读取文件。
 
 ## 输出
 
 ```console
-$ rcloc ~/github/ltoddy/aries
+$ cloc ~/github/ltoddy/aries
 LANGUAGE         FILES     SIZE  BLANK  COMMENT    CODE   SHARE
 Rust               464   1.9 MB  5,207      230  50,902   97.4%
 Markdown            44  50.1 KB    279        0     677    1.3%
@@ -23,7 +23,7 @@ Total              528   2.0 MB  5,583      281  52,270  100.0%
 `--by-file` 按文件统计，路径相对传入的目录：
 
 ```console
-$ rcloc --by-file --top 4 ~/github/ltoddy/aries/crates/aries-runtime/src
+$ cloc --by-file --top 4 ~/github/ltoddy/aries/crates/aries-runtime/src
 FILE                     SIZE  BLANK  COMMENT    CODE   SHARE
 tools/grep/tests.rs   27.0 KB     82        0     645    6.0%
 tools/task.rs         20.0 KB     82        2     545    5.1%
@@ -38,21 +38,21 @@ Total                400.2 KB  1,833       41  10,694  100.0%
 ## 安装
 
 ```console
-$ cargo install rcloc
+$ cargo install cloc
 ```
 
 从源码构建：
 
 ```console
-$ git clone https://github.com/ltoddy/cloc-rs
-$ cd cloc-rs
-$ cargo install --path .
+$ git clone https://github.com/ltoddy/rust-projects.git
+$ cd rust-projects
+$ cargo install --path apps/cloc
 ```
 
 ## 用法
 
 ```
-Usage: rcloc [OPTIONS] [PATH]
+Usage: cloc [OPTIONS] [PATH]
 
 Arguments:
   [PATH]  要统计的目录或文件，缺省为当前工作目录

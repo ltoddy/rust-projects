@@ -1,6 +1,6 @@
 [package]
 name = "cloc"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 description = "统计目录下各语言的代码行、注释行与空行，类似 cloc"
 readme = "README.md"
