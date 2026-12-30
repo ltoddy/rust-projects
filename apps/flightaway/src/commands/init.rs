@@ -1,4 +1,5 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
@@ -32,9 +33,40 @@ pub fn execute(args: InitArgs) {
         return;
     }
 
+    create_gitattributes(&args.path);
+
     match args.language {
         Language::Rust => init_rust_files(&args.path),
         Language::Python => init_python_files(&args.path),
+    }
+}
+
+fn create_gitattributes(root: &Path) {
+    let path = root.join(".gitattributes");
+    let filename = ".gitattributes".magenta();
+    let result = match File::create_new(&path) {
+        Ok(mut file) => file.write_all(include_bytes!("templates/gitattributes")),
+        Err(err) if err.kind() == ErrorKind::AlreadyExists => {
+            println!(
+                "{} {} {} {}",
+                "  ℹ".dimmed(),
+                filename,
+                "already exists, skipping...".dimmed(),
+                format!("({})", path.display()).dimmed()
+            );
+            return;
+        },
+        Err(err) => Err(err),
+    };
+
+    match result {
+        Ok(()) => println!(
+            "{} {} {}",
+            "  ✓ Created".green(),
+            filename,
+            format!("({})", path.display()).dimmed()
+        ),
+        Err(err) => eprintln!("{} {} {}", "Failed to create".red(), filename, err),
     }
 }
 

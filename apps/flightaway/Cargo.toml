@@ -1,6 +1,6 @@
 [package]
 name = "flightaway"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "初始化 Rust 和 Python 项目并检查环境依赖"
 readme = "README.md"
