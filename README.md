@@ -4,6 +4,7 @@
 
 - [cargo-cruft](apps/cargo-cruft) — 清理 Cargo `target` 目录中的残留构建产物和增量缓存
 - [cloc](apps/cloc) — 统计目录下各语言的代码行、注释行与空行
+- [scaffold](apps/scaffold) — 初始化 Rust 和 Python 项目并检查环境依赖
 - [tokstat](apps/tokstat) — 统计目录下文本文件经 tokenizer 处理后的 token 量
 
 ## 库

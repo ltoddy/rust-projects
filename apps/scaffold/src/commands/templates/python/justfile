@@ -1,0 +1,6 @@
+lint:
+    @uv run ruff check # lint check
+    @uv run ty check # type check
+
+fmt:
+    @uv run ruff format
