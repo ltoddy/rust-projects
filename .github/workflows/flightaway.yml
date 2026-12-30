@@ -1,0 +1,48 @@
+name: flightaway
+
+on:
+  push:
+    paths:
+      - 'apps/flightaway/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/flightaway.yml'
+  pull_request:
+    paths:
+      - 'apps/flightaway/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/flightaway.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+      - run: cargo +nightly generate-lockfile
+      - run: cargo +nightly fmt -p flightaway -- --check
+      - run: cargo +nightly test -p flightaway --locked
+      - run: cargo +nightly clippy -p flightaway --all-targets --locked -- -D warnings
+      - name: Smoke test the CLI
+        shell: bash
+        run: |
+          cargo +nightly run -p flightaway --locked -- --help
+          scratch=$(mktemp -d "$RUNNER_TEMP/flightaway.XXXXXXXX")
+          project="$scratch/flightaway-demo"
+          cargo +nightly run -p flightaway --locked -- init rust "$project"
+          test -f "$project/Cargo.toml"
+          test -d "$project/.git"
+          cmp apps/flightaway/src/commands/templates/gitattributes "$project/.gitattributes"

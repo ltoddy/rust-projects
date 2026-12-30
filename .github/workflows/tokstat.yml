@@ -1,0 +1,44 @@
+name: tokstat
+
+on:
+  push:
+    paths:
+      - 'apps/tokstat/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/tokstat.yml'
+  pull_request:
+    paths:
+      - 'apps/tokstat/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/tokstat.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+      - run: cargo +nightly generate-lockfile
+      - run: cargo +nightly fmt -p tokstat -- --check
+      - run: cargo +nightly test -p tokstat --locked
+      - run: cargo +nightly clippy -p tokstat --all-targets --locked -- -D warnings
+      - name: Smoke test the CLI
+        shell: bash
+        run: |
+          output=$(cargo +nightly run -p tokstat --locked -- apps/tokstat/src/main.rs)
+          printf '%s\n' "$output"
+          [[ "$output" == *'apps/tokstat/src/main.rs'* && "$output" == *'1 files, 0 skipped'* ]]

@@ -1,0 +1,44 @@
+name: cloc
+
+on:
+  push:
+    paths:
+      - 'apps/cloc/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/cloc.yml'
+  pull_request:
+    paths:
+      - 'apps/cloc/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/cloc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+      - run: cargo +nightly generate-lockfile
+      - run: cargo +nightly fmt -p cloc -- --check
+      - run: cargo +nightly test -p cloc --locked
+      - run: cargo +nightly clippy -p cloc --all-targets --locked -- -D warnings
+      - name: Smoke test the CLI
+        shell: bash
+        run: |
+          output=$(cargo +nightly run -p cloc --locked -- --by-file apps/cloc/src/main.rs)
+          printf '%s\n' "$output"
+          [[ "$output" == *'apps/cloc/src/main.rs'* && "$output" == *'1 files, 0 skipped'* ]]

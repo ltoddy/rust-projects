@@ -1,0 +1,47 @@
+name: cargo-cruft
+
+on:
+  push:
+    paths:
+      - 'apps/cargo-cruft/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/cargo-cruft.yml'
+  pull_request:
+    paths:
+      - 'apps/cargo-cruft/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/cargo-cruft.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+      - run: cargo +nightly generate-lockfile
+      - run: cargo +nightly fmt -p cargo-cruft -- --check
+      - run: cargo +nightly test -p cargo-cruft --locked
+      - run: cargo +nightly clippy -p cargo-cruft --all-targets --locked -- -D warnings
+      - name: Smoke test the CLI
+        shell: bash
+        run: |
+          scratch=$(mktemp -d "$RUNNER_TEMP/cargo-cruft.XXXXXXXX")
+          trap 'rmdir "$scratch"' EXIT
+          cd "$scratch"
+          output=$(cargo +nightly run --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" -p cargo-cruft --locked)
+          printf '%s\n' "$output"
+          [[ "$output" == *'does not exist, nothing to clean'* ]]
