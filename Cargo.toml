@@ -3,7 +3,7 @@ resolver = "3"
 members = [
     "apps/cargo-cruft",
     "apps/cloc",
-    "apps/scaffold",
+    "apps/flightaway",
     "apps/tokstat",
     "crates/headmatter",
     "crates/tokio-jsonl",

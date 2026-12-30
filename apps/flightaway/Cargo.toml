@@ -1,0 +1,15 @@
+[package]
+name = "flightaway"
+version = "0.1.0"
+edition = "2024"
+description = "初始化 Rust 和 Python 项目并检查环境依赖"
+readme = "README.md"
+homepage = "https://github.com/ltoddy/rust-projects/tree/main/apps/flightaway"
+repository = "https://github.com/ltoddy/rust-projects"
+license = "MIT"
+keywords = ["scaffolding", "project-template", "rust", "python", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+colored = "3.1"

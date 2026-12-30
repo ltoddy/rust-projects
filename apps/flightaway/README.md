@@ -1,4 +1,4 @@
-# Scaffold
+# flightaway
 
 > 这是一个个人使用的项目脚手架工具，主要通过 Vibe coding 方式实现。它可以帮助你快速初始化不同编程语言的项目结构和常用配置文件。
 
@@ -31,7 +31,7 @@
 ```bash
 git clone https://github.com/ltoddy/rust-projects.git
 cd rust-projects
-cargo install --path apps/scaffold
+cargo install --path apps/flightaway
 ```
 
 ## 使用方法
@@ -39,8 +39,8 @@ cargo install --path apps/scaffold
 命令行基本语法为：
 
 ```bash
-scaffold init <LANGUAGE> [PATH]
-scaffold doctor
+flightaway init <LANGUAGE> [PATH]
+flightaway doctor
 ```
 
 - `<LANGUAGE>`: 必填，支持 `rust` 或 `python`。
@@ -57,20 +57,20 @@ scaffold doctor
 
 ```bash
 # 在当前目录初始化
-scaffold init rust
+flightaway init rust
 
 # 在指定目录初始化
-scaffold init rust ./my-rust-app
+flightaway init rust ./my-rust-app
 ```
 
 **初始化 Python 项目：**
 
 ```bash
 # 在当前目录初始化
-scaffold init python
+flightaway init python
 
 # 在指定目录初始化
-scaffold init python ./my-python-app
+flightaway init python ./my-python-app
 ```
 
 ## 技术栈

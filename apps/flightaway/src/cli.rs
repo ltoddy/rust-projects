@@ -6,7 +6,7 @@ use crate::commands::doctor::DoctorArgs;
 use crate::commands::init::InitArgs;
 
 #[derive(Parser, Debug)]
-#[command(name = "scaffold")]
+#[command(name = "flightaway")]
 #[command(about = "A scaffolding tool for different programming languages")]
 pub struct Cli {
     #[command(subcommand)]
