@@ -1,0 +1,17 @@
+[package]
+name = "dirsketch"
+version = "0.1.0"
+edition = "2024"
+description = "Display files and directories as a tree with colors and icons"
+readme = "README.md"
+homepage = "https://github.com/ltoddy/rust-projects/tree/main/apps/dirsketch"
+repository = "https://github.com/ltoddy/rust-projects"
+license = "MIT"
+keywords = ["tree", "directory", "filesystem", "cli"]
+categories = ["command-line-utilities", "filesystem"]
+
+[dependencies]
+ansi_term = { version = "0.12", default-features = false, features = [] }
+clap = { version = "4.6", default-features = false, features = ["derive", "help", "std"] }
+ignore = "0.4"
+is_executable = "1.0"

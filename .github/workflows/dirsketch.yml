@@ -1,0 +1,56 @@
+name: dirsketch
+
+on:
+  push:
+    paths:
+      - 'apps/dirsketch/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/dirsketch.yml'
+  pull_request:
+    paths:
+      - 'apps/dirsketch/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.github/workflows/dirsketch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+      - run: cargo +nightly generate-lockfile
+      - run: cargo +nightly fmt -p dirsketch -- --check
+      - run: cargo +nightly test -p dirsketch --locked
+      - run: cargo +nightly clippy -p dirsketch --all-targets --locked -- -D warnings
+      - name: Smoke test the CLI
+        shell: bash
+        run: |
+          project=$(mktemp -d "$RUNNER_TEMP/dirsketch.XXXXXXXX")
+          trap 'rm -rf -- "$project"' EXIT
+          mkdir "$project/src"
+          touch "$project/src/main.rs" "$project/ignored.txt" "$project/.hidden"
+          printf 'ignored.txt\n' > "$project/.gitignore"
+
+          output=$(cargo +nightly run -p dirsketch --locked -- --full-path "$project")
+          printf '%s\n' "$output"
+          [[ "$output" == *"$project/src/main.rs"* && "$output" == *'1 directory, 1 file'* ]]
+          [[ "$output" != *'.hidden'* && "$output" != *'ignored.txt'* ]]
+
+          output=$(cargo +nightly run -p dirsketch --locked -- --all --level 1 "$project")
+          printf '%s\n' "$output"
+          [[ "$output" == *'.hidden'* && "$output" == *'1 directory, 2 files'* ]]
+          [[ "$output" != *'main.rs'* && "$output" != *'ignored.txt'* ]]
