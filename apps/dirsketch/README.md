@@ -4,7 +4,13 @@
 
 ## 安装
 
-从源码安装：
+从 [crates.io](https://crates.io/crates/dirsketch) 安装：
+
+```bash
+cargo install dirsketch
+```
+
+如果要从源码安装：
 
 ```bash
 git clone https://github.com/ltoddy/rust-projects.git
